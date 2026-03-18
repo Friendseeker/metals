@@ -78,6 +78,41 @@ object BazelBuildTool {
   val name: String = "bazel"
   val bspName: String = "bazelbsp"
   val version: String = "3.2.0-20240629-e3d8bdf-NIGHTLY"
+  val bspVersion: String = "4.0.3"
+  val defaultBazelVersion = "8.2.1"
+
+  def resolveBazelVersion(projectRoot: AbsolutePath): String = {
+    val bazelVersionFile = projectRoot.resolve(".bazelversion")
+    if (bazelVersionFile.exists && bazelVersionFile.isFile) {
+      val version = bazelVersionFile.readText.trim()
+      if (version.nonEmpty) version else defaultBazelVersion
+    } else {
+      defaultBazelVersion
+    }
+  }
+
+  def getScalaRulesName(projectRoot: AbsolutePath): Option[String] = {
+    val candidates = {
+      for {
+        relative <- List(
+          "MODULE.bazel",
+          "WORKSPACE",
+          "WORKSPACE.bazel",
+        ).iterator
+        file = projectRoot.resolve(relative)
+        if file.isFile
+        content <- file.readTextOpt
+        ruleName <-
+          if (content.contains("io_bazel_rules_scala"))
+            Some("io_bazel_rules_scala")
+          else if (content.contains("rules_scala")) Some("rules_scala")
+          else None
+      } yield {
+        ruleName
+      }
+    }
+    candidates.headOption
+  }
 
   val mainClass = "org.jetbrains.bsp.bazel.install.Install"
 
@@ -90,20 +125,20 @@ object BazelBuildTool {
   private def hasProjectView(dir: AbsolutePath): Option[AbsolutePath] =
     dir.list.find(_.filename.endsWith(".bazelproject"))
 
-  val fallbackProjectView: String = {
-    """|targets:
-       |    //...
-       |
-       |build_manual_targets: false
-       |
-       |derive_targets_from_directories: false
-       |
-       |enabled_rules:
-       |    io_bazel_rules_scala
-       |    rules_java
-       |    rules_jvm
-       |
-       |""".stripMargin
+  def enabledRules(projectRoot: AbsolutePath): List[String] = {
+    val scalaRules = getScalaRulesName(projectRoot)
+    List(scalaRules.getOrElse("rules_scala"), "rules_java", "rules_jvm")
+  }
+
+  def fallbackProjectView: String = {
+    s"""|targets:
+        |    //...
+        |
+        |build_manual_targets: false
+        |
+        |derive_targets_from_directories: false
+        |
+        |""".stripMargin
   }
 
   def existingProjectView(
